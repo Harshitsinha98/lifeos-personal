@@ -9,6 +9,7 @@ import { AppShell } from '@/components/app-shell';
 import { estimateEnergy } from '@/lib/health';
 
 type DashboardData = {
+  date: string;
   profile: any;
   foodLogs: any[];
   calories: { min: number; max: number };
