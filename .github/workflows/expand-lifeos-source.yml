@@ -1,0 +1,37 @@
+name: Expand LifeOS source
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/expand-lifeos-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate and expand source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat source-payload/chunk-*.txt | base64 -d > "$RUNNER_TEMP/lifeos-export.tar.gz"
+          tar -tzf "$RUNNER_TEMP/lifeos-export.tar.gz" >/dev/null
+          mkdir "$RUNNER_TEMP/extract"
+          tar -xzf "$RUNNER_TEMP/lifeos-export.tar.gz" -C "$RUNNER_TEMP/extract"
+          test -f "$RUNNER_TEMP/extract/lifeos-mvp/package.json"
+          cp -a "$RUNNER_TEMP/extract/lifeos-mvp/." .
+          rm -rf source-payload
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "Add LifeOS Next.js application source"
+          git push origin HEAD:main
