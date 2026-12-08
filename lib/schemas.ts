@@ -33,5 +33,8 @@ export const foodLogSchema = z.object({
     portion: z.string().max(100),
     calories_min: z.number().int().min(0).max(3000),
     calories_max: z.number().int().min(0).max(4000),
+    protein_g: z.number().min(0).max(300).optional().default(0),
+    carbs_g: z.number().min(0).max(500).optional().default(0),
+    fat_g: z.number().min(0).max(300).optional().default(0),
   })).max(20),
 });
