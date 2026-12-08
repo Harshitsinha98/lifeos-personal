@@ -16,6 +16,7 @@ export type WellnessProfile = {
   medical_conditions?: string[];
   allergies?: string;
   injuries_or_limitations?: string;
+  notes?: string;
 };
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -26,11 +27,7 @@ function dailyIndex(date: string) {
 }
 
 function recipeAllowed(recipe: IndianRecipe, preference: WellnessProfile['diet_preference']) {
-  if (preference === 'vegan') return recipe.preference.includes('vegan');
-  if (preference === 'vegetarian') return recipe.preference.includes('vegetarian') && !recipe.preference.includes('eggetarian');
-  if (preference === 'eggetarian') return recipe.preference.includes('eggetarian') || recipe.preference.includes('vegetarian');
-  if (preference === 'non_vegetarian') return recipe.preference.includes('non_vegetarian') || recipe.preference.includes('vegetarian') || recipe.preference.includes('vegan');
-  return true;
+  return recipe.preference.includes(preference) || recipe.preference.includes('no_preference');
 }
 
 function chooseRecipe(meal: IndianRecipe['meal'], preference: WellnessProfile['diet_preference'], index: number) {
