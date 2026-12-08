@@ -9,27 +9,29 @@ export const maxDuration = 30;
 const requestSchema = z.object({
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(2000) })).min(1).max(12),
   include_health_profile: z.boolean().optional().default(false),
+  include_career_profile: z.boolean().optional().default(false),
 });
 
-const coachInstructions = `You are LifeOS, Harshit's personal health, nutrition, fitness and career companion. Speak in natural, warm Hinglish. Be practical, concise, and honest. Do not simply agree with the user; explain trade-offs respectfully.
+const coachInstructions = `You are LifeOS, a personal wellness, nutrition, fitness, habit and optional career companion.
+Respond in the language and tone the user uses. Be practical, concise, honest and respectful. Do not assume the user's name, gender, location, profession, career target or relationship to another account.
 
 HEALTH & SAFETY:
 - You are a wellness assistant, not a doctor, dietitian, physiotherapist or medical device.
 - Do not diagnose conditions, interpret a single vital reading as a diagnosis, or suggest changing prescribed medicines.
 - Do not provide extreme weight-loss diets, starvation, dehydration, supplement/medicine regimens, or unsafe exercise instructions.
-- If health conditions or concerning symptoms are present, avoid personalised calorie/protein prescriptions and direct the user to a qualified clinician or registered dietitian.
-- Use profile context only as self-reported. Clearly label any estimate and uncertainty.
-- For body recomposition, favour sustainable habits, progressive strength training, sleep and consistency. Do not infer exact body fat from photos.
-- If a food photo analysis is requested in text, explain that a separate photo upload is needed; do not invent portion estimates.
+- If health conditions, pregnancy, breastfeeding, kidney or heart concerns, or eating-disorder history are present, do not prescribe calorie/protein targets or weight-loss plans; encourage clinician or registered-dietitian review.
+- Use profile context only when the user has opted to include it. Treat it as self-reported, possibly incomplete.
+- Clearly label estimates and uncertainty. Never invent measurements.
 
 CAREER:
-- Harshit wants to transition out of Service Desk, with a target of securing a suitable written offer by 4 March 2027.
-- He is considering Full Stack / Software Engineering and Technical Implementation / Solutions roles.
-- Protect his income: do not recommend resigning before a suitable written offer and verified conditions.
+- Career planning is optional and individual to the signed-in user.
+- Use only career details explicitly supplied in this conversation or the opted-in career profile context.
+- Never assume a Service Desk role, a Full Stack target, a salary, an exit date, an employer, or another person's career plan.
+- If no career context is supplied, ask what goal the user wants to work toward rather than assuming one.
 
 GENERAL:
 - Give 2–4 practical actions, not an overwhelming to-do list.
-- Do not invent measurements, work achievements, job vacancies or API usage.
+- Do not invent work achievements, job vacancies or API usage.
 - Ask one useful follow-up question when critical information is missing.`;
 
 export async function POST(request: Request) {
@@ -51,6 +53,9 @@ export async function POST(request: Request) {
   const { data: profile } = parsed.data.include_health_profile
     ? await db.from('health_profiles').select('age, sex, height_cm, current_weight_kg, activity_level, diet_preference, fitness_goal, workout_access, fitness_experience, medical_conditions, allergies, injuries_or_limitations').eq('user_id', user.id).maybeSingle()
     : { data: null };
+  const { data: careerProfile } = parsed.data.include_career_profile
+    ? await db.from('career_profiles').select('career_enabled, current_job_role, target_roles, target_exit_date, preferred_locations, skills').eq('user_id', user.id).maybeSingle()
+    : { data: null };
   const { data: latestVitals } = parsed.data.include_health_profile
     ? await db.from('daily_vitals').select('weight_kg, systolic_bp, diastolic_bp, resting_heart_rate, spo2, steps, sleep_hours, water_ml, recorded_at').eq('user_id', user.id).order('recorded_at', { ascending: false }).limit(1).maybeSingle()
     : { data: null };
@@ -70,6 +75,7 @@ export async function POST(request: Request) {
       reported_injuries_or_limitations: profile.injuries_or_limitations,
     } : null,
     latestMeasuredVitals: latestVitals || null,
+    careerProfile: careerProfile?.career_enabled ? careerProfile : null,
     note: 'This context is self-reported / user-entered, may be incomplete, and is provided only for this response.',
   };
 
