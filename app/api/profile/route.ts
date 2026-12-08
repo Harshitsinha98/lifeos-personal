@@ -31,22 +31,12 @@ export async function PUT(request: Request) {
     updated_at: new Date().toISOString(),
   };
   const db = supabase as any;
-  const { data: existingProfile } = await db.from('health_profiles').select('user_id').eq('user_id', user.id).maybeSingle();
   const { error } = await db.from('health_profiles').upsert(cleanProfile, { onConflict: 'user_id' });
   if (error) {
     console.error('Profile upsert failed:', error.message);
     return NextResponse.json({ error: 'Could not save profile. Confirm the Supabase schema has been applied.' }, { status: 500 });
   }
 
-  if (!existingProfile) {
-    await db.from('career_tasks').insert([
-      { user_id: user.id, title: 'Create a Full Stack Developer resume version', area: 'career', status: 'todo' },
-      { user_id: user.id, title: 'Create a Technical Implementation resume version', area: 'career', status: 'todo' },
-      { user_id: user.id, title: 'Document the SNS ADS ERP architecture and impact', area: 'learning', status: 'todo' },
-      { user_id: user.id, title: 'Prepare a 90-second career transition introduction', area: 'career', status: 'todo' },
-    ]);
-    await db.from('career_profiles').upsert({ user_id: user.id }, { onConflict: 'user_id' });
-  }
 
   if (vitals && typeof vitals === 'object') {
     const hasVitals = Object.values(vitals).some((value) => value !== null && value !== undefined && value !== '');
