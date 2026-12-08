@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
 import { AppShell } from '@/components/app-shell';
 import { INDIAN_FOODS, getManualFoodById } from '@/lib/indian-foods';
 import {
@@ -127,7 +128,7 @@ export function NutritionClient({ name }: { name: string }) {
     setError('');
   }
 
-  async function saveManualMeal(event: React.FormEvent<HTMLFormElement>) {
+  async function saveManualMeal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!manualItems.length) { setError('Add at least one food item first.'); return; }
     setSaving(true); setError(''); setSaved(false);
