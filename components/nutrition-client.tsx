@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from '@/components/app-shell';
-import { Camera, CheckCircle2, ImagePlus, LoaderCircle, RotateCcw, ScanSearch, Trash2, Utensils } from 'lucide-react';
+import { INDIAN_FOODS, getManualFoodById } from '@/lib/indian-foods';
+import {
+  Camera, CheckCircle2, ChevronDown, ImagePlus, LoaderCircle, Plus, RefreshCw,
+  ScanSearch, Trash2, Utensils, X, BookOpen, Clock3, Flame, Salad
+} from 'lucide-react';
 
 type FoodEstimate = {
   meal_name: string;
@@ -14,6 +18,29 @@ type FoodEstimate = {
   fat_g: number;
   items: { name: string; portion: string; calories_min: number; calories_max: number }[];
   estimate_notes: string;
+};
+
+type ManualItem = { id: string; quantity: number };
+type DailyPlan = {
+  date: string;
+  dietPlan: {
+    title: string;
+    meals: Array<{
+      id: string; meal: string; name: string; description: string; serving: string;
+      prep_minutes: number; calories: number; protein_g: number; carbs_g: number; fat_g: number;
+      ingredients: string[]; steps: string[];
+    }>;
+    totals: { calories: number; protein_g: number; carbs_g: number; fat_g: number };
+    energy: null | {
+      maintenance_calories: number;
+      suggested_calorie_range: [number, number] | null;
+      protein_range_g: [number, number] | null;
+      requires_clinician_review: boolean;
+      note: string;
+    };
+    caution: boolean;
+    note: string;
+  };
 };
 
 async function optimizeImage(file: File): Promise<File> {
@@ -36,6 +63,7 @@ async function optimizeImage(file: File): Promise<File> {
 export function NutritionClient({ name }: { name: string }) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
+  const [view, setView] = useState<'manual' | 'photo'>('manual');
   const [preview, setPreview] = useState('');
   const [estimate, setEstimate] = useState<FoodEstimate | null>(null);
   const [logs, setLogs] = useState<any[]>([]);
@@ -43,16 +71,102 @@ export function NutritionClient({ name }: { name: string }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const [mealType, setMealType] = useState<FoodEstimate['meal_type']>('other');
+  const [mealType, setMealType] = useState<FoodEstimate['meal_type']>('lunch');
   const [extraDetails, setExtraDetails] = useState('');
+  const [manualFoodId, setManualFoodId] = useState(INDIAN_FOODS[0].id);
+  const [manualQuantity, setManualQuantity] = useState('1');
+  const [manualItems, setManualItems] = useState<ManualItem[]>([]);
+  const [manualMealName, setManualMealName] = useState('');
+  const [plan, setPlan] = useState<DailyPlan | null>(null);
+  const [planBusy, setPlanBusy] = useState(true);
+  const [planError, setPlanError] = useState('');
+  const [expandedRecipe, setExpandedRecipe] = useState<string | null>(null);
 
   async function loadLogs() {
     const response = await fetch('/api/food/log', { cache: 'no-store' });
     const payload = await response.json();
     if (response.ok) setLogs(payload.logs || []);
   }
-  useEffect(() => { void loadLogs(); }, []);
+
+  async function loadPlan() {
+    setPlanBusy(true); setPlanError('');
+    try {
+      const response = await fetch('/api/recommendations', { cache: 'no-store' });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Could not create today’s plan.');
+      setPlan(payload);
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : 'Could not load today’s plan.');
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
+  useEffect(() => { void loadLogs(); void loadPlan(); }, []);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const manualTotals = useMemo(() => manualItems.reduce((sum, entry) => {
+    const food = getManualFoodById(entry.id);
+    if (!food) return sum;
+    return {
+      calories: sum.calories + food.calories * entry.quantity,
+      protein: sum.protein + food.protein_g * entry.quantity,
+      carbs: sum.carbs + food.carbs_g * entry.quantity,
+      fat: sum.fat + food.fat_g * entry.quantity,
+    };
+  }, { calories: 0, protein: 0, carbs: 0, fat: 0 }), [manualItems]);
+
+  function addManualItem() {
+    const quantity = Number(manualQuantity);
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 10) {
+      setError('Quantity must be between 0.25 and 10 servings.');
+      return;
+    }
+    setManualItems((current) => [...current, { id: manualFoodId, quantity }]);
+    setManualQuantity('1');
+    setError('');
+  }
+
+  async function saveManualMeal(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!manualItems.length) { setError('Add at least one food item first.'); return; }
+    setSaving(true); setError(''); setSaved(false);
+    try {
+      const items = manualItems.map((entry) => {
+        const food = getManualFoodById(entry.id)!;
+        const kcal = food.calories * entry.quantity;
+        const portionQuantity = Number.isInteger(entry.quantity) ? entry.quantity.toString() : entry.quantity.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+        return {
+          name: food.name,
+          portion: `${portionQuantity} × ${food.serving}`,
+          calories_min: Math.max(0, Math.round(kcal * 0.95)),
+          calories_max: Math.round(kcal * 1.05),
+        };
+      });
+      const payload = {
+        meal_name: manualMealName.trim() || manualItems.map((entry) => getManualFoodById(entry.id)?.name).filter(Boolean).join(' + ').slice(0, 160),
+        meal_type: mealType,
+        calories_min: Math.max(0, Math.round(manualTotals.calories * 0.95)),
+        calories_max: Math.round(manualTotals.calories * 1.05),
+        protein_g: Number(manualTotals.protein.toFixed(1)),
+        carbs_g: Number(manualTotals.carbs.toFixed(1)),
+        fat_g: Number(manualTotals.fat.toFixed(1)),
+        items,
+        estimate_notes: 'Manual entry using standard Indian serving estimates. Actual nutrition varies with recipe, ingredient brands and oil/ghee quantity.',
+      };
+      const response = await fetch('/api/food/log', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not save this meal.');
+      setManualItems([]); setManualMealName(''); setSaved(true);
+      await loadLogs();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save this meal.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function analyze(file?: File) {
     if (!file) return;
@@ -77,7 +191,7 @@ export function NutritionClient({ name }: { name: string }) {
     }
   }
 
-  async function saveMeal() {
+  async function savePhotoMeal() {
     if (!estimate) return;
     setSaving(true); setError('');
     try {
@@ -96,42 +210,138 @@ export function NutritionClient({ name }: { name: string }) {
     }
   }
 
-  const total = logs.reduce((acc, log) => ({ min: acc.min + log.calories_min, max: acc.max + log.calories_max }), { min: 0, max: 0 });
+  const total = logs.reduce((acc, log) => ({
+    min: acc.min + log.calories_min,
+    max: acc.max + log.calories_max,
+    protein: acc.protein + Number(log.protein_g || 0),
+    carbs: acc.carbs + Number(log.carbs_g || 0),
+    fat: acc.fat + Number(log.fat_g || 0),
+  }), { min: 0, max: 0, protein: 0, carbs: 0, fat: 0 });
 
   return (
     <AppShell name={name}>
-      <div className="main-wrap max-w-4xl">
-        <div className="mb-7"><p className="eyebrow">Nutrition intelligence</p><h1 className="page-title mt-2">Food, made easier.</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">Take a photo of your meal. LifeOS will identify visible foods, estimate portions and give you a calorie range to review before saving.</p></div>
+      <div className="main-wrap max-w-5xl">
+        <div className="mb-7">
+          <p className="eyebrow">Nutrition intelligence</p>
+          <h1 className="page-title mt-2">Eat well, without guesswork.</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--muted)]">Log familiar Indian meals by serving size, scan a food photo, and use a daily recipe plan as a flexible guide.</p>
+        </div>
+
+        <section className="card mb-5 p-5 sm:p-6">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div><p className="eyebrow">Today’s suggested menu</p><h2 className="mt-1 text-xl font-extrabold">{plan?.dietPlan.title || 'Your Indian meal plan'}</h2><p className="mt-1 text-xs text-[var(--muted)]">{plan?.date || 'Personalised from your profile'}</p></div>
+            <button className="btn btn-secondary" onClick={loadPlan} disabled={planBusy}><RefreshCw size={15} className={planBusy ? 'animate-spin' : ''}/> Refresh plan</button>
+          </div>
+          {planBusy ? <div className="flex items-center gap-2 py-8 text-sm text-[var(--muted)]"><LoaderCircle className="animate-spin" size={17}/> Preparing recommendations from your profile…</div> :
+          planError ? <div role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{planError}</div> :
+          plan && <>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <MacroStat label="Plan calories" value={plan.dietPlan.totals.calories} unit="kcal"/>
+              <MacroStat label="Protein" value={Math.round(plan.dietPlan.totals.protein_g)} unit="g"/>
+              <MacroStat label="Carbs" value={Math.round(plan.dietPlan.totals.carbs_g)} unit="g"/>
+              <MacroStat label="Fat" value={Math.round(plan.dietPlan.totals.fat_g)} unit="g"/>
+            </div>
+            {plan.dietPlan.energy?.suggested_calorie_range && !plan.dietPlan.energy.requires_clinician_review &&
+              <p className="mt-3 rounded-xl bg-[#f1f6ef] p-3 text-xs leading-5 text-[var(--green)]">Indicative daily starting range: {plan.dietPlan.energy.suggested_calorie_range[0].toLocaleString('en-IN')}–{plan.dietPlan.energy.suggested_calorie_range[1].toLocaleString('en-IN')} kcal. This is an estimate, not a prescribed target.</p>}
+            {plan.dietPlan.caution && <p className="mt-3 rounded-xl bg-[#fff7e8] p-3 text-xs leading-5 text-[#79521c]">{plan.dietPlan.note}</p>}
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {plan.dietPlan.meals.map((meal) => <article key={meal.id} className="rounded-2xl border border-[var(--line)] p-4">
+                <div className="flex items-center justify-between gap-2"><span className="pill capitalize">{meal.meal}</span><span className="inline-flex items-center gap-1 text-xs text-[var(--muted)]"><Clock3 size={13}/>{meal.prep_minutes} min</span></div>
+                <h3 className="mt-3 font-extrabold">{meal.name}</h3>
+                <p className="mt-1 text-xs leading-5 text-[var(--muted)]">{meal.description}</p>
+                <p className="mt-2 text-xs font-semibold">{meal.serving}</p>
+                <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-bold"><span className="rounded-full bg-[#fff4df] px-2 py-1">{meal.calories} kcal</span><span className="rounded-full bg-[#edf5ec] px-2 py-1">P {meal.protein_g} g</span><span className="rounded-full bg-[#f1effa] px-2 py-1">C {meal.carbs_g} g</span><span className="rounded-full bg-[#f7f1ea] px-2 py-1">F {meal.fat_g} g</span></div>
+                <button type="button" onClick={() => setExpandedRecipe(expandedRecipe === meal.id ? null : meal.id)} className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[var(--green)]"><BookOpen size={14}/>{expandedRecipe === meal.id ? 'Hide recipe' : 'View recipe'}<ChevronDown size={13}/></button>
+                {expandedRecipe === meal.id && <div className="mt-3 border-t border-[var(--line)] pt-3"><p className="text-xs font-extrabold">Ingredients</p><ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-[var(--muted)]">{meal.ingredients.map((item) => <li key={item}>{item}</li>)}</ul><p className="mt-3 text-xs font-extrabold">Preparation</p><ol className="mt-2 list-decimal space-y-1 pl-4 text-xs leading-5 text-[var(--muted)]">{meal.steps.map((step, index) => <li key={index}>{step}</li>)}</ol></div>}
+              </article>)}
+            </div>
+            <p className="mt-4 text-[11px] leading-5 text-[var(--muted)]">{plan.dietPlan.note}</p>
+          </>}
+        </section>
+
+        <div className="mb-4 flex rounded-xl bg-[#edf2eb] p-1">
+          <button type="button" onClick={() => setView('manual')} className={`flex-1 rounded-lg px-3 py-3 text-sm font-bold ${view === 'manual' ? 'bg-white text-[var(--green)] shadow-sm' : 'text-[var(--muted)]'}`}><Utensils size={16} className="mr-2 inline"/>Manual portion log</button>
+          <button type="button" onClick={() => setView('photo')} className={`flex-1 rounded-lg px-3 py-3 text-sm font-bold ${view === 'photo' ? 'bg-white text-[var(--green)] shadow-sm' : 'text-[var(--muted)]'}`}><Camera size={16} className="mr-2 inline"/>AI photo scan</button>
+        </div>
+
         <div className="grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
           <section className="card p-5 sm:p-6">
-            <div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#edf5ec] text-[var(--green)]"><ScanSearch size={19}/></span><h2 className="text-lg font-extrabold">AI meal scanner</h2></div>
-            <div className="mt-5">
-              <label className="mb-3 block"><span className="field-label">Portion or preparation details (optional)</span><input className="field" maxLength={500} value={extraDetails} onChange={(e) => setExtraDetails(e.target.value)} placeholder="e.g. 2 medium rotis, 1 tsp ghee, homemade dal"/></label>
-              {!preview ? <div className="food-upload"><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#e9f2e7] text-[var(--green)]"><Camera size={26}/></div><p className="mt-3 font-extrabold">Take a meal photo</p><p className="mt-1 text-xs text-[var(--muted)]">Keep the whole plate in frame, preferably from above.</p><div className="mt-5 flex flex-wrap justify-center gap-2"><button className="btn btn-primary" type="button" onClick={() => cameraRef.current?.click()}><Camera size={16}/> Open camera</button><button className="btn btn-secondary" type="button" onClick={() => galleryRef.current?.click()}><ImagePlus size={16}/> Choose photo</button></div></div> : <div className="space-y-3"><img src={preview} alt="Selected meal" className="food-image"/><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-[var(--muted)]">Photo is analysed and not saved to your food log.</p><button className="btn btn-secondary !px-3 !py-2 text-xs" onClick={() => { setPreview(''); setEstimate(null); setSaved(false); setError(''); }}><Trash2 size={14}/> Remove</button></div></div>}
+            {view === 'manual' ? <>
+              <div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#edf5ec] text-[var(--green)]"><Utensils size={19}/></span><h2 className="text-lg font-extrabold">Add a meal manually</h2></div>
+              <p className="mt-2 text-xs leading-5 text-[var(--muted)]">Pick a familiar Indian serving, set how many servings you ate, and LifeOS will add up the estimated calories and macros.</p>
+              <form onSubmit={saveManualMeal} className="mt-5 space-y-4">
+                <div className="form-grid">
+                  <label><span className="field-label">Meal type</span><select className="field" value={mealType} onChange={(e) => setMealType(e.target.value as FoodEstimate['meal_type'])}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="other">Other</option></select></label>
+                  <label><span className="field-label">Meal name (optional)</span><input className="field" maxLength={160} value={manualMealName} onChange={(e) => setManualMealName(e.target.value)} placeholder="e.g. Ghar ka lunch"/></label>
+                </div>
+                <div className="rounded-2xl bg-[#f6f9f5] p-4">
+                  <div className="grid gap-3 sm:grid-cols-[1fr_125px_auto] sm:items-end">
+                    <label><span className="field-label">Indian food item</span><select className="field" value={manualFoodId} onChange={(e) => setManualFoodId(e.target.value)}>{INDIAN_FOODS.map((food) => <option key={food.id} value={food.id}>{food.name} — {food.serving}</option>)}</select></label>
+                    <label><span className="field-label">Servings</span><input className="field" type="number" min="0.25" max="10" step="0.25" value={manualQuantity} onChange={(e) => setManualQuantity(e.target.value)}/></label>
+                    <button type="button" className="btn btn-secondary" onClick={addManualItem}><Plus size={16}/> Add item</button>
+                  </div>
+                  {manualItems.length > 0 && <div className="mt-4 space-y-2">
+                    {manualItems.map((entry, index) => {
+                      const food = getManualFoodById(entry.id);
+                      if (!food) return null;
+                      return <div key={`${entry.id}-${index}`} className="flex items-center justify-between gap-3 rounded-xl bg-white p-3"><div className="min-w-0"><p className="truncate text-sm font-bold">{food.name}</p><p className="mt-0.5 text-[11px] text-[var(--muted)]">{entry.quantity} × {food.serving}</p></div><div className="flex items-center gap-3"><p className="text-xs font-extrabold">{Math.round(food.calories * entry.quantity)} kcal</p><button type="button" onClick={() => setManualItems((current) => current.filter((_, i) => i !== index))} className="text-[var(--muted)]" aria-label={`Remove ${food.name}`}><X size={16}/></button></div></div>;
+                    })}
+                  </div>}
+                </div>
+                <div className="rounded-2xl border border-[#dce8d8] p-4">
+                  <p className="text-xs font-extrabold text-[var(--muted)]">Meal estimate</p>
+                  <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <MacroStat label="Calories" value={Math.round(manualTotals.calories)} unit="kcal"/>
+                    <MacroStat label="Protein" value={Number(manualTotals.protein.toFixed(1))} unit="g"/>
+                    <MacroStat label="Carbs" value={Number(manualTotals.carbs.toFixed(1))} unit="g"/>
+                    <MacroStat label="Fat" value={Number(manualTotals.fat.toFixed(1))} unit="g"/>
+                  </div>
+                  <p className="mt-2 text-[10px] leading-4 text-[var(--muted)]">The saved calorie value includes a ±5% estimate range because recipes and oil amounts vary.</p>
+                </div>
+                {error && <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+                {saved && <div role="status" className="flex items-center gap-2 rounded-xl bg-[#edf7e9] p-3 text-sm font-bold text-[var(--green)]"><CheckCircle2 size={17}/> Meal added to your food log.</div>}
+                <button className="btn btn-primary w-full" disabled={saving || !manualItems.length}>{saving ? 'Saving…' : 'Save manual meal'} <CheckCircle2 size={16}/></button>
+              </form>
+            </> : <>
+              <div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#edf5ec] text-[var(--green)]"><ScanSearch size={19}/></span><h2 className="text-lg font-extrabold">AI meal scanner</h2></div>
+              <label className="mb-3 mt-5 block"><span className="field-label">Portion or preparation details (optional)</span><input className="field" maxLength={500} value={extraDetails} onChange={(e) => setExtraDetails(e.target.value)} placeholder="e.g. 2 medium rotis, 1 tsp ghee, homemade dal"/></label>
+              {!preview ? <div className="food-upload"><div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#e9f2e7] text-[var(--green)]"><Camera size={26}/></div><p className="mt-3 font-extrabold">Take a meal photo</p><p className="mt-1 text-xs text-[var(--muted)]">Keep the whole plate in frame, preferably from above.</p><div className="mt-5 flex flex-wrap justify-center gap-2"><button className="btn btn-primary" type="button" onClick={() => cameraRef.current?.click()}><Camera size={16}/> Open camera</button><button className="btn btn-secondary" type="button" onClick={() => galleryRef.current?.click()}><ImagePlus size={16}/> Choose photo</button></div></div> : <div className="space-y-3"><img src={preview} alt="Selected meal" className="food-image"/><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-[var(--muted)]">Photo is analysed and not saved to your food log until confirmed.</p><button className="btn btn-secondary !px-3 !py-2 text-xs" onClick={() => { setPreview(''); setEstimate(null); setSaved(false); setError(''); }}><Trash2 size={14}/> Remove</button></div></div>}
               <input ref={cameraRef} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={(e) => analyze(e.target.files?.[0])}/>
               <input ref={galleryRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => analyze(e.target.files?.[0])}/>
-            </div>
-            {busy && <div className="mt-4 flex items-center gap-3 rounded-xl bg-[#f1f6ef] p-4 text-sm font-semibold text-[var(--green)]"><LoaderCircle className="animate-spin" size={18}/> Analysing visible food and portions…</div>}
-            {error && <div role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>}
-            {saved && <div className="mt-4 flex items-center gap-2 rounded-xl bg-[#edf7e9] p-3 text-sm font-bold text-[var(--green)]"><CheckCircle2 size={17}/> Meal added to today’s food log.</div>}
-            {estimate && <div className="mt-5 rounded-2xl border border-[#dce8d8] bg-[#f7faf6] p-4 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="eyebrow">Estimated meal</p><h3 className="mt-1 text-xl font-extrabold">{estimate.meal_name}</h3></div><span className="pill">Photo estimate</span></div>
-              <div className="mt-4 rounded-xl bg-white p-4"><p className="text-xs font-semibold text-[var(--muted)]">Estimated calories</p><p className="mt-1 text-3xl font-extrabold tracking-[-.05em]">{estimate.calories_min}–{estimate.calories_max} <span className="text-sm font-semibold text-[var(--muted)]">kcal</span></p></div>
-              <div className="mt-3 grid grid-cols-3 gap-2">{[['Protein', estimate.protein_g, 'g'], ['Carbs', estimate.carbs_g, 'g'], ['Fat', estimate.fat_g, 'g']].map(([label, value, unit]) => <div key={String(label)} className="rounded-xl bg-white p-3"><p className="text-[10px] text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-extrabold">{Number(value).toFixed(0)}<span className="ml-1 text-xs font-medium text-[var(--muted)]">{unit}</span></p></div>)}</div>
-              <div className="mt-4 space-y-2">{estimate.items.map((item, index) => <div key={`${item.name}-${index}`} className="flex justify-between gap-3 border-b border-[#e5ece2] pb-2 text-xs last:border-0"><div><p className="font-bold">{item.name}</p><p className="mt-0.5 text-[var(--muted)]">{item.portion}</p></div><p className="shrink-0 font-bold">{item.calories_min}–{item.calories_max} kcal</p></div>)}</div>
-              {estimate.estimate_notes && <p className="mt-3 rounded-xl bg-[#fff7e8] p-3 text-xs leading-5 text-[#79521c]">{estimate.estimate_notes}</p>}
-              <label className="mt-4 block"><span className="field-label">Meal type</span><select className="field" value={mealType} onChange={(e) => setMealType(e.target.value as FoodEstimate['meal_type'])}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="other">Other</option></select></label>
-              {estimate.items.length > 0 ? <button className="btn btn-primary mt-4 w-full" onClick={saveMeal} disabled={saving}>{saving ? 'Saving…' : 'Confirm and add to food log'} <CheckCircle2 size={16}/></button> : <p className="mt-4 rounded-xl bg-[#fff7e8] p-3 text-xs text-[#79521c]">I couldn’t confidently identify a meal in this photo. Try a clearer photo rather than saving a zero-calorie entry.</p>}
-            </div>}
-            <p className="mt-4 text-[11px] leading-5 text-[var(--muted)]">AI estimates cannot reliably detect exact weight, hidden oil, ghee, sugar or recipe details. Adjust with your own portion information where possible. Image analysis may use API credits.</p>
+              {busy && <div className="mt-4 flex items-center gap-3 rounded-xl bg-[#f1f6ef] p-4 text-sm font-semibold text-[var(--green)]"><LoaderCircle className="animate-spin" size={18}/> Analysing visible food and portions…</div>}
+              {error && <div role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+              {saved && <div className="mt-4 flex items-center gap-2 rounded-xl bg-[#edf7e9] p-3 text-sm font-bold text-[var(--green)]"><CheckCircle2 size={17}/> Meal added to today’s food log.</div>}
+              {estimate && <div className="mt-5 rounded-2xl border border-[#dce8d8] bg-[#f7faf6] p-4 sm:p-5">
+                <div><p className="eyebrow">Estimated meal</p><h3 className="mt-1 text-xl font-extrabold">{estimate.meal_name}</h3></div>
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4"><MacroStat label="Calories" value={`${estimate.calories_min}–${estimate.calories_max}`} unit="kcal"/><MacroStat label="Protein" value={Math.round(estimate.protein_g)} unit="g"/><MacroStat label="Carbs" value={Math.round(estimate.carbs_g)} unit="g"/><MacroStat label="Fat" value={Math.round(estimate.fat_g)} unit="g"/></div>
+                <div className="mt-4 space-y-2">{estimate.items.map((item, index) => <div key={`${item.name}-${index}`} className="flex justify-between gap-3 border-b border-[#e5ece2] pb-2 text-xs last:border-0"><div><p className="font-bold">{item.name}</p><p className="mt-0.5 text-[var(--muted)]">{item.portion}</p></div><p className="shrink-0 font-bold">{item.calories_min}–{item.calories_max} kcal</p></div>)}</div>
+                {estimate.estimate_notes && <p className="mt-3 rounded-xl bg-[#fff7e8] p-3 text-xs leading-5 text-[#79521c]">{estimate.estimate_notes}</p>}
+                <label className="mt-4 block"><span className="field-label">Meal type</span><select className="field" value={mealType} onChange={(e) => setMealType(e.target.value as FoodEstimate['meal_type'])}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="other">Other</option></select></label>
+                {estimate.items.length > 0 && <button className="btn btn-primary mt-4 w-full" onClick={savePhotoMeal} disabled={saving}>{saving ? 'Saving…' : 'Confirm and add to food log'} <CheckCircle2 size={16}/></button>}
+              </div>}
+              <p className="mt-4 text-[11px] leading-5 text-[var(--muted)]">AI estimates cannot reliably detect exact weight, hidden oil, ghee, sugar or recipe details. Adjust with your own portion information where possible.</p>
+            </>}
           </section>
+
           <aside className="space-y-5">
-            <section className="card p-5 sm:p-6"><div className="flex items-center justify-between"><div><p className="eyebrow">Today</p><h2 className="mt-1 text-lg font-extrabold">Food summary</h2></div><Utensils className="text-[var(--green)]" size={19}/></div><p className="mt-5 text-xs text-[var(--muted)]">Estimated calories logged</p><p className="mt-1 text-3xl font-extrabold tracking-[-.05em]">{total.min}–{total.max} <span className="text-sm font-semibold text-[var(--muted)]">kcal</span></p><p className="mt-2 text-xs text-[var(--muted)]">Based on meals you confirmed today.</p></section>
-            <section className="card p-5 sm:p-6"><div className="flex items-center justify-between"><h2 className="font-extrabold">Today’s meals</h2><span className="pill">{logs.length} logged</span></div><div className="mt-4 space-y-3">{logs.length ? logs.map((log) => <div key={log.id} className="flex items-center justify-between gap-3 border-b border-[var(--line)] pb-3 last:border-0"><div className="min-w-0"><p className="truncate text-sm font-bold">{log.meal_name}</p><p className="mt-1 text-[11px] capitalize text-[var(--muted)]">{log.meal_type}</p></div><p className="shrink-0 text-xs font-extrabold">{log.calories_min}–{log.calories_max}</p></div>) : <p className="rounded-xl bg-[#f5f8f3] p-4 text-xs leading-5 text-[var(--muted)]">No meals logged yet. Your first confirmed scan will appear here.</p>}</div></section>
-            <section className="card-soft p-5"><h3 className="font-extrabold">How to get a better estimate</h3><ul className="mt-3 space-y-2 text-xs leading-5 text-[var(--muted)]"><li>• Photograph the full plate from above.</li><li>• Avoid strong shadows and blurry images.</li><li>• Tell LifeOS about oil, ghee, sauces or drinks.</li><li>• Mention the bowl or roti size if known.</li></ul></section>
+            <section className="card p-5 sm:p-6">
+              <div className="flex items-center justify-between"><div><p className="eyebrow">Today</p><h2 className="mt-1 text-lg font-extrabold">Food summary</h2></div><Utensils className="text-[var(--green)]" size={19}/></div>
+              <p className="mt-5 text-xs text-[var(--muted)]">Calories logged</p><p className="mt-1 text-3xl font-extrabold tracking-[-.05em]">{total.min.toLocaleString('en-IN')}–{total.max.toLocaleString('en-IN')} <span className="text-sm font-semibold text-[var(--muted)]">kcal</span></p>
+              <div className="mt-3 grid grid-cols-3 gap-2">{[['Protein', total.protein], ['Carbs', total.carbs], ['Fat', total.fat]].map(([label, value]) => <div key={String(label)} className="rounded-xl bg-[#f5f8f3] p-3"><p className="text-[10px] text-[var(--muted)]">{label}</p><p className="mt-1 text-base font-extrabold">{Math.round(Number(value))} g</p></div>)}</div>
+              <p className="mt-2 text-[11px] text-[var(--muted)]">Only meals you confirmed or entered are counted.</p>
+            </section>
+            <section className="card p-5 sm:p-6">
+              <div className="flex items-center justify-between"><h2 className="font-extrabold">Today’s meals</h2><span className="pill">{logs.length} logged</span></div>
+              <div className="mt-4 space-y-3">{logs.length ? logs.map((log) => <div key={log.id} className="flex items-center justify-between gap-3 border-b border-[var(--line)] pb-3 last:border-0"><div className="min-w-0"><p className="truncate text-sm font-bold">{log.meal_name}</p><p className="mt-1 text-[11px] capitalize text-[var(--muted)]">{log.meal_type}</p></div><p className="shrink-0 text-xs font-extrabold">{log.calories_min}–{log.calories_max} kcal</p></div>) : <p className="rounded-xl bg-[#f5f8f3] p-4 text-xs leading-5 text-[var(--muted)]">No meals logged yet. Add a manual portion or confirm a photo scan.</p>}</div>
+            </section>
+            <section className="card-soft p-5"><div className="flex items-center gap-2"><Salad size={17} className="text-[var(--green)]"/><h3 className="font-extrabold">How to improve accuracy</h3></div><ul className="mt-3 space-y-2 text-xs leading-5 text-[var(--muted)]"><li>• Use the same katori or roti size consistently.</li><li>• Include oil, ghee, sugar and drinks where relevant.</li><li>• For packaged food, use the nutrition label if available.</li><li>• Treat photo and catalogue macros as estimates.</li></ul></section>
           </aside>
         </div>
       </div>
     </AppShell>
   );
+}
+
+function MacroStat({ label, value, unit }: { label: string; value: string | number; unit: string }) {
+  return <div className="rounded-xl bg-[#f5f8f3] p-3"><p className="text-[10px] font-semibold text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-extrabold">{value}<span className="ml-1 text-[10px] font-medium text-[var(--muted)]">{unit}</span></p></div>;
 }
