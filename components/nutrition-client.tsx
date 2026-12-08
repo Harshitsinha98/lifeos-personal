@@ -7,7 +7,7 @@ import { INDIAN_FOODS, getManualFoodById } from '@/lib/indian-foods';
 import type { IndianFoodItem } from '@/lib/indian-foods';
 import {
   Camera, CheckCircle2, ChevronDown, ImagePlus, LoaderCircle, Plus, RefreshCw,
-  ScanSearch, Trash2, Utensils, X, BookOpen, Clock3, Flame, Salad
+  ScanSearch, Trash2, Utensils, X, BookOpen, Clock3, Flame, Salad, Sparkles
 } from 'lucide-react';
 
 type FoodEstimate = {
