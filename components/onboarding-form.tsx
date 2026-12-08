@@ -9,6 +9,9 @@ import { ArrowRight, HeartPulse, ShieldCheck } from 'lucide-react';
 type Profile = Record<string, any> | null;
 const conditionOptions = [
   ['diabetes', 'Diabetes'],
+  ['pregnancy', 'Pregnancy'],
+  ['breastfeeding', 'Breastfeeding'],
+  ['postpartum', 'Postpartum recovery'],
   ['hypertension', 'High blood pressure'],
   ['kidney_condition', 'Kidney condition'],
   ['heart_condition', 'Heart condition'],
