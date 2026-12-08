@@ -38,7 +38,7 @@ function chooseRecipe(meal: IndianRecipe['meal'], preference: WellnessProfile['d
 export function buildDailyDietPlan(profile: WellnessProfile, date: string) {
   const index = dailyIndex(date);
   const mealTypes: IndianRecipe['meal'][] = ['breakfast', 'lunch', 'snack', 'dinner'];
-  const hasListedAllergy = Boolean(profile.allergies?.trim()) && !/^(none|nil|n\\/?a|no known allergies|no allergies)$/i.test(profile.allergies!.trim());
+  const hasListedAllergy = Boolean(profile.allergies?.trim()) && !/^(none|nil|n\/?a|no known allergies|no allergies)$/i.test(profile.allergies!.trim());
   const recipes = hasListedAllergy ? [] : mealTypes.map((meal, slot) => chooseRecipe(meal, profile.diet_preference, index + slot)).filter((item): item is IndianRecipe => Boolean(item));
   const totals = recipes.reduce((sum, recipe) => ({
     calories: sum.calories + recipe.calories,
