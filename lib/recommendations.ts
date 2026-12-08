@@ -38,7 +38,8 @@ function chooseRecipe(meal: IndianRecipe['meal'], preference: WellnessProfile['d
 export function buildDailyDietPlan(profile: WellnessProfile, date: string) {
   const index = dailyIndex(date);
   const mealTypes: IndianRecipe['meal'][] = ['breakfast', 'lunch', 'snack', 'dinner'];
-  const recipes = mealTypes.map((meal, slot) => chooseRecipe(meal, profile.diet_preference, index + slot)).filter((item): item is IndianRecipe => Boolean(item));
+  const hasListedAllergy = Boolean(profile.allergies?.trim()) && !/^(none|nil|n\\/?a|no known allergies|no allergies)$/i.test(profile.allergies!.trim());
+  const recipes = hasListedAllergy ? [] : mealTypes.map((meal, slot) => chooseRecipe(meal, profile.diet_preference, index + slot)).filter((item): item is IndianRecipe => Boolean(item));
   const totals = recipes.reduce((sum, recipe) => ({
     calories: sum.calories + recipe.calories,
     protein_g: sum.protein_g + recipe.protein_g,
@@ -46,7 +47,7 @@ export function buildDailyDietPlan(profile: WellnessProfile, date: string) {
     fat_g: sum.fat_g + recipe.fat_g,
   }), { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 });
   const energy = estimateEnergy(profile);
-  const caution = Boolean(profile.medical_conditions?.length) ||
+  const caution = Boolean(profile.medical_conditions?.length) || hasListedAllergy ||
     /pregnan|breast.?feed|postpartum|kidney|renal|heart|diabetes|eating.disorder/i.test(profile.notes || '');
   return {
     date,
@@ -55,7 +56,9 @@ export function buildDailyDietPlan(profile: WellnessProfile, date: string) {
     totals,
     energy,
     caution,
-    note: caution
+    note: hasListedAllergy
+      ? 'You have an allergy or food restriction recorded. LifeOS has paused automatic recipe suggestions because it cannot reliably interpret every allergy note. Check ingredients and ask a registered dietitian if you need a personalised meal plan.'
+      : caution
       ? 'Your profile includes a health condition or special circumstance. These recipes are general meal ideas only; do not use calorie or macro targets as a prescription. Ask your clinician or registered dietitian to personalise portions.'
       : 'Serving sizes and macros are approximate and vary with ingredients, oil, recipes and brands. Adjust portions to hunger, preferences and progress; this is a planning aid, not a medical prescription.',
   };
