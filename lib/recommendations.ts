@@ -27,7 +27,7 @@ function dailyIndex(date: string) {
 }
 
 function recipeAllowed(recipe: IndianRecipe, preference: WellnessProfile['diet_preference']) {
-  return recipe.preference.includes(preference) || recipe.preference.includes('no_preference');
+  return recipe.preference.includes(preference);
 }
 
 function chooseRecipe(meal: IndianRecipe['meal'], preference: WellnessProfile['diet_preference'], index: number) {
