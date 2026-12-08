@@ -22,6 +22,32 @@ type FoodEstimate = {
   estimate_notes: string;
 };
 
+type SmartFoodItem = {
+  name: string;
+  portion: string;
+  calories_min: number;
+  calories_max: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+};
+
+type SmartFoodEstimate = {
+  is_food: boolean;
+  meal_name: string;
+  meal_type: FoodEstimate['meal_type'];
+  confidence: 'low' | 'medium' | 'high';
+  portion_assumption: string;
+  calories_min: number;
+  calories_max: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  items: SmartFoodItem[];
+  estimate_notes: string;
+  clarification_question: string;
+};
+
 type ManualItem = { id: string; quantity: number };
 type DailyPlan = {
   date: string;
@@ -74,6 +100,11 @@ export function NutritionClient({ name }: { name: string }) {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [mealType, setMealType] = useState<FoodEstimate['meal_type']>('lunch');
+  const [smartMealType, setSmartMealType] = useState<FoodEstimate['meal_type'] | 'auto'>('auto');
+  const [smartDescription, setSmartDescription] = useState('');
+  const [smartEstimate, setSmartEstimate] = useState<SmartFoodEstimate | null>(null);
+  const [smartBusy, setSmartBusy] = useState(false);
+  const [smartError, setSmartError] = useState('');
   const [extraDetails, setExtraDetails] = useState('');
   const [manualFoodId, setManualFoodId] = useState(INDIAN_FOODS[0].id);
   const [manualQuantity, setManualQuantity] = useState('1');
@@ -189,6 +220,81 @@ export function NutritionClient({ name }: { name: string }) {
       await loadLogs();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save this meal.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function estimateFreeTextMeal() {
+    const description = smartDescription.trim();
+    if (description.length < 2) {
+      setSmartError('Describe what you ate, including the quantity if you know it.');
+      return;
+    }
+    setSmartBusy(true); setSmartError(''); setSaved(false); setSmartEstimate(null);
+    try {
+      const response = await fetch('/api/food/estimate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description, meal_type: smartMealType }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Could not estimate this food.');
+      setSmartEstimate(payload.estimate);
+      setMealType(payload.estimate.meal_type);
+    } catch (err) {
+      setSmartError(err instanceof Error ? err.message : 'Could not estimate this food.');
+    } finally {
+      setSmartBusy(false);
+    }
+  }
+
+  function updateSmartEstimate<K extends keyof SmartFoodEstimate>(key: K, value: SmartFoodEstimate[K]) {
+    setSmartEstimate((current) => current ? { ...current, [key]: value } : current);
+  }
+
+  async function saveSmartMeal() {
+    if (!smartEstimate) return;
+    if (smartEstimate.calories_max < smartEstimate.calories_min) {
+      setSmartError('Maximum calories must be at least the minimum calories.');
+      return;
+    }
+    setSaving(true); setSmartError(''); setSaved(false);
+    try {
+      const response = await fetch('/api/food/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          meal_name: smartEstimate.meal_name,
+          meal_type: mealType,
+          calories_min: Math.round(smartEstimate.calories_min),
+          calories_max: Math.round(smartEstimate.calories_max),
+          protein_g: Number(smartEstimate.protein_g.toFixed(1)),
+          carbs_g: Number(smartEstimate.carbs_g.toFixed(1)),
+          fat_g: Number(smartEstimate.fat_g.toFixed(1)),
+          items: smartEstimate.items.map((item) => ({
+            name: item.name,
+            portion: item.portion,
+            calories_min: item.calories_min,
+            calories_max: item.calories_max,
+            protein_g: item.protein_g,
+            carbs_g: item.carbs_g,
+            fat_g: item.fat_g,
+          })),
+          estimate_notes: [
+            `Portion assumption: ${smartEstimate.portion_assumption}`,
+            smartEstimate.estimate_notes,
+            smartEstimate.clarification_question,
+            `AI confidence: ${smartEstimate.confidence}`,
+          ].filter(Boolean).join(' '),
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Could not save this meal.');
+      setSmartEstimate(null); setSmartDescription(''); setSaved(true);
+      await loadLogs();
+    } catch (err) {
+      setSmartError(err instanceof Error ? err.message : 'Could not save this meal.');
     } finally {
       setSaving(false);
     }
@@ -326,7 +432,59 @@ export function NutritionClient({ name }: { name: string }) {
           <section className="card p-5 sm:p-6">
             {view === 'manual' ? <>
               <div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#edf5ec] text-[var(--green)]"><Utensils size={19}/></span><h2 className="text-lg font-extrabold">Add a meal manually</h2></div>
-              <p className="mt-2 text-xs leading-5 text-[var(--muted)]">Pick a familiar Indian serving, set how many servings you ate, and LifeOS will add up the estimated calories and macros.</p>
+              <p className="mt-2 text-xs leading-5 text-[var(--muted)]">You can log a known serving below, or simply type any dish, restaurant meal, snack or drink. LifeOS AI will identify the food and estimate the macros.</p>
+
+              <section className="mt-5 rounded-2xl border border-[#cfe0ca] bg-[#f5faf3] p-4 sm:p-5">
+                <div className="flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#e1efdc] text-[var(--green)]"><Sparkles size={18}/></span><div><p className="text-sm font-extrabold">AI food search & macro estimate</p><p className="text-[11px] text-[var(--muted)]">Type it naturally. No fixed food list required.</p></div></div>
+                <label className="mt-4 block"><span className="field-label">What did you eat or drink?</span><textarea className="field min-h-[92px] resize-y" rows={3} maxLength={500} value={smartDescription} onChange={(e) => setSmartDescription(e.target.value)} placeholder="e.g. 2 medium aloo parathas cooked with a little ghee, 1 bowl curd and 1 cup chai with sugar&#10;Or: 2 slices of a medium Farmhouse pizza&#10;Or: 1 plate homemade chicken biryani"/></label>
+                <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                  <label><span className="field-label">Meal slot</span><select className="field" value={smartMealType} onChange={(e) => setSmartMealType(e.target.value as FoodEstimate['meal_type'] | 'auto')}><option value="auto">AI detect automatically</option><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="other">Other</option></select></label>
+                  <button type="button" className="btn btn-primary w-full sm:w-auto" onClick={estimateFreeTextMeal} disabled={smartBusy || smartDescription.trim().length < 2}>{smartBusy ? <><LoaderCircle size={16} className="animate-spin"/> Analysing…</> : <><ScanSearch size={16}/> Estimate macros</>}</button>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className="rounded-full border border-[#d7e4d3] bg-white px-3 py-1.5 text-[10px] font-semibold text-[var(--muted)]" onClick={() => setSmartDescription('2 aloo parathas with 1 bowl curd and 1 cup chai')}>Try: Aloo paratha combo</button>
+                  <button type="button" className="rounded-full border border-[#d7e4d3] bg-white px-3 py-1.5 text-[10px] font-semibold text-[var(--muted)]" onClick={() => setSmartDescription('1 full plate homemade chicken biryani with raita')}>Try: Chicken biryani</button>
+                </div>
+                {smartError && <div role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-700">{smartError}</div>}
+                {smartEstimate && <div className="mt-4 rounded-2xl border border-[#dce8d8] bg-white p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div><p className="text-[10px] font-bold uppercase tracking-[.13em] text-[var(--green)]">AI nutrition estimate</p><h3 className="mt-1 text-lg font-extrabold">{smartEstimate.meal_name}</h3></div>
+                    <span className="rounded-full bg-[#edf5ec] px-2.5 py-1 text-[10px] font-bold capitalize text-[var(--green)]">{smartEstimate.confidence} confidence</span>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{smartEstimate.portion_assumption}</p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <MacroStat label="Calories" value={`${smartEstimate.calories_min}–${smartEstimate.calories_max}`} unit="kcal"/>
+                    <MacroStat label="Protein" value={Number(smartEstimate.protein_g.toFixed(1))} unit="g"/>
+                    <MacroStat label="Carbs" value={Number(smartEstimate.carbs_g.toFixed(1))} unit="g"/>
+                    <MacroStat label="Fat" value={Number(smartEstimate.fat_g.toFixed(1))} unit="g"/>
+                  </div>
+                  <div className="mt-4">
+                    <p className="text-xs font-extrabold">Food breakdown</p>
+                    <div className="mt-2 space-y-2">{smartEstimate.items.map((item, index) => <div key={`${item.name}-${index}`} className="rounded-xl bg-[#f6f9f5] p-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-bold">{item.name}</p><p className="mt-0.5 text-[10px] text-[var(--muted)]">{item.portion}</p></div><p className="text-xs font-extrabold">{item.calories_min}–{item.calories_max} kcal</p></div>
+                      <p className="mt-2 text-[10px] text-[var(--muted)]">P {Math.round(item.protein_g)} g · C {Math.round(item.carbs_g)} g · F {Math.round(item.fat_g)} g</p>
+                    </div>)}</div>
+                  </div>
+                  {smartEstimate.estimate_notes && <p className="mt-3 rounded-xl bg-[#fff7e8] p-3 text-[11px] leading-5 text-[#79521c]">{smartEstimate.estimate_notes}</p>}
+                  {smartEstimate.clarification_question && <p className="mt-2 text-[11px] leading-5 text-[var(--muted)]">{smartEstimate.clarification_question}</p>}
+                  <div className="mt-4 border-t border-[var(--line)] pt-4">
+                    <p className="text-xs font-extrabold">Review or adjust before saving</p>
+                    <div className="mt-3 form-grid">
+                      <label className="span-2"><span className="field-label">Meal name</span><input className="field" maxLength={160} value={smartEstimate.meal_name} onChange={(e) => updateSmartEstimate('meal_name', e.target.value)}/></label>
+                      <label><span className="field-label">Meal type</span><select className="field" value={mealType} onChange={(e) => setMealType(e.target.value as FoodEstimate['meal_type'])}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="other">Other</option></select></label>
+                      <label><span className="field-label">Calories min</span><input className="field" type="number" min="0" max="3000" value={smartEstimate.calories_min} onChange={(e) => updateSmartEstimate('calories_min', Number(e.target.value))}/></label>
+                      <label><span className="field-label">Calories max</span><input className="field" type="number" min="0" max="4000" value={smartEstimate.calories_max} onChange={(e) => updateSmartEstimate('calories_max', Number(e.target.value))}/></label>
+                      <label><span className="field-label">Protein (g)</span><input className="field" type="number" min="0" max="300" step="0.1" value={smartEstimate.protein_g} onChange={(e) => updateSmartEstimate('protein_g', Number(e.target.value))}/></label>
+                      <label><span className="field-label">Carbs (g)</span><input className="field" type="number" min="0" max="500" step="0.1" value={smartEstimate.carbs_g} onChange={(e) => updateSmartEstimate('carbs_g', Number(e.target.value))}/></label>
+                      <label><span className="field-label">Fat (g)</span><input className="field" type="number" min="0" max="300" step="0.1" value={smartEstimate.fat_g} onChange={(e) => updateSmartEstimate('fat_g', Number(e.target.value))}/></label>
+                    </div>
+                  </div>
+                  {saved && <p role="status" className="mt-3 rounded-xl bg-[#edf7e9] p-3 text-xs font-bold text-[var(--green)]">Meal added to your daily log.</p>}
+                  <button type="button" className="btn btn-primary mt-4 w-full" onClick={saveSmartMeal} disabled={saving}>{saving ? 'Saving…' : 'Confirm & add to today’s food log'} <CheckCircle2 size={16}/></button>
+                </div>}
+                <p className="mt-3 text-[10px] leading-4 text-[var(--muted)]">AI estimates are approximate, not a lab reading. Include quantity, bowl/plate size, oil or ghee, sugar and restaurant/brand details to improve accuracy.</p>
+              </section>
+
               <form onSubmit={saveManualMeal} className="mt-5 space-y-4">
                 <div className="form-grid">
                   <label><span className="field-label">Meal type</span><select className="field" value={mealType} onChange={(e) => setMealType(e.target.value as FoodEstimate['meal_type'])}><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option><option value="other">Other</option></select></label>
