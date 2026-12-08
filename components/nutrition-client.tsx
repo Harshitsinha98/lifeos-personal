@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AppShell } from '@/components/app-shell';
 import { INDIAN_FOODS, getManualFoodById } from '@/lib/indian-foods';
+import type { IndianFoodItem } from '@/lib/indian-foods';
 import {
   Camera, CheckCircle2, ChevronDown, ImagePlus, LoaderCircle, Plus, RefreshCw,
   ScanSearch, Trash2, Utensils, X, BookOpen, Clock3, Flame, Salad
@@ -77,6 +78,13 @@ export function NutritionClient({ name }: { name: string }) {
   const [manualFoodId, setManualFoodId] = useState(INDIAN_FOODS[0].id);
   const [manualQuantity, setManualQuantity] = useState('1');
   const [manualItems, setManualItems] = useState<ManualItem[]>([]);
+  const [customFoods, setCustomFoods] = useState<IndianFoodItem[]>([]);
+  const [customName, setCustomName] = useState('');
+  const [customServing, setCustomServing] = useState('1 serving');
+  const [customCalories, setCustomCalories] = useState('');
+  const [customProtein, setCustomProtein] = useState('');
+  const [customCarbs, setCustomCarbs] = useState('');
+  const [customFat, setCustomFat] = useState('');
   const [manualMealName, setManualMealName] = useState('');
   const [plan, setPlan] = useState<DailyPlan | null>(null);
   const [planBusy, setPlanBusy] = useState(true);
@@ -106,8 +114,25 @@ export function NutritionClient({ name }: { name: string }) {
   useEffect(() => { void loadLogs(); void loadPlan(); }, []);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
+  function getFood(entryId: string) {
+    return customFoods.find((food) => food.id === entryId) ?? getManualFoodById(entryId);
+  }
+
+  function addCustomFood() {
+    const values = [customCalories, customProtein, customCarbs, customFat].map(Number);
+    if (!customName.trim() || values.some((value) => !Number.isFinite(value) || value < 0) || values[0] > 4000 || values[1] > 300 || values[2] > 500 || values[3] > 300) {
+      setError('Enter a food name and valid per-serving nutrition values.');
+      return;
+    }
+    const food: IndianFoodItem = { id: 'custom-' + Date.now() + '-' + customFoods.length, name: customName.trim().slice(0, 100), serving: customServing.trim().slice(0, 80) || '1 serving', category: 'meal', calories: values[0], protein_g: values[1], carbs_g: values[2], fat_g: values[3] };
+    setCustomFoods((current) => [...current, food]);
+    setManualItems((current) => [...current, { id: food.id, quantity: 1 }]);
+    setCustomName(''); setCustomCalories(''); setCustomProtein(''); setCustomCarbs(''); setCustomFat('');
+    setError('');
+  }
+
   const manualTotals = useMemo(() => manualItems.reduce((sum, entry) => {
-    const food = getManualFoodById(entry.id);
+    const food = customFoods.find((item) => item.id === entry.id) ?? getManualFoodById(entry.id);
     if (!food) return sum;
     return {
       calories: sum.calories + food.calories * entry.quantity,
@@ -115,7 +140,7 @@ export function NutritionClient({ name }: { name: string }) {
       carbs: sum.carbs + food.carbs_g * entry.quantity,
       fat: sum.fat + food.fat_g * entry.quantity,
     };
-  }, { calories: 0, protein: 0, carbs: 0, fat: 0 }), [manualItems]);
+  }, { calories: 0, protein: 0, carbs: 0, fat: 0 }), [manualItems, customFoods]);
 
   function addManualItem() {
     const quantity = Number(manualQuantity);
@@ -134,7 +159,7 @@ export function NutritionClient({ name }: { name: string }) {
     setSaving(true); setError(''); setSaved(false);
     try {
       const items = manualItems.map((entry) => {
-        const food = getManualFoodById(entry.id)!;
+        const food = getFood(entry.id)!;
         const kcal = food.calories * entry.quantity;
         const portionQuantity = Number.isInteger(entry.quantity) ? entry.quantity.toString() : entry.quantity.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
         return {
@@ -145,7 +170,7 @@ export function NutritionClient({ name }: { name: string }) {
         };
       });
       const payload = {
-        meal_name: manualMealName.trim() || manualItems.map((entry) => getManualFoodById(entry.id)?.name).filter(Boolean).join(' + ').slice(0, 160),
+        meal_name: manualMealName.trim() || manualItems.map((entry) => getFood(entry.id)?.name).filter(Boolean).join(' + ').slice(0, 160),
         meal_type: mealType,
         calories_min: Math.max(0, Math.round(manualTotals.calories * 0.95)),
         calories_max: Math.round(manualTotals.calories * 1.05),
@@ -281,9 +306,24 @@ export function NutritionClient({ name }: { name: string }) {
                     <label><span className="field-label">Servings</span><input className="field" type="number" min="0.25" max="10" step="0.25" value={manualQuantity} onChange={(e) => setManualQuantity(e.target.value)}/></label>
                     <button type="button" className="btn btn-secondary" onClick={addManualItem}><Plus size={16}/> Add item</button>
                   </div>
+                  <details className="mt-4 rounded-xl border border-dashed border-[#cbd8c9] bg-white p-3">
+                    <summary className="cursor-pointer text-xs font-bold text-[var(--green)]">Add a custom or packaged food with label macros</summary>
+                    <div className="mt-3 space-y-3">
+                      <div className="form-grid">
+                        <label className="span-2"><span className="field-label">Food name</span><input className="field" maxLength={100} value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="e.g. Protein yoghurt"/></label>
+                        <label className="span-2"><span className="field-label">Serving description</span><input className="field" maxLength={80} value={customServing} onChange={(e) => setCustomServing(e.target.value)} placeholder="e.g. 1 cup (150 g)"/></label>
+                        <label><span className="field-label">Calories / serving</span><input className="field" type="number" min="0" max="4000" value={customCalories} onChange={(e) => setCustomCalories(e.target.value)} placeholder="kcal"/></label>
+                        <label><span className="field-label">Protein (g)</span><input className="field" type="number" min="0" max="300" step="0.1" value={customProtein} onChange={(e) => setCustomProtein(e.target.value)}/></label>
+                        <label><span className="field-label">Carbs (g)</span><input className="field" type="number" min="0" max="500" step="0.1" value={customCarbs} onChange={(e) => setCustomCarbs(e.target.value)}/></label>
+                        <label><span className="field-label">Fat (g)</span><input className="field" type="number" min="0" max="300" step="0.1" value={customFat} onChange={(e) => setCustomFat(e.target.value)}/></label>
+                      </div>
+                      <button type="button" className="btn btn-secondary w-full" onClick={addCustomFood}><Plus size={15}/> Add custom food</button>
+                      <p className="text-[10px] text-[var(--muted)]">Best for packaged foods: copy the per-serving values from the nutrition label.</p>
+                    </div>
+                  </details>
                   {manualItems.length > 0 && <div className="mt-4 space-y-2">
                     {manualItems.map((entry, index) => {
-                      const food = getManualFoodById(entry.id);
+                      const food = getFood(entry.id);
                       if (!food) return null;
                       return <div key={`${entry.id}-${index}`} className="flex items-center justify-between gap-3 rounded-xl bg-white p-3"><div className="min-w-0"><p className="truncate text-sm font-bold">{food.name}</p><p className="mt-0.5 text-[11px] text-[var(--muted)]">{entry.quantity} × {food.serving}</p></div><div className="flex items-center gap-3"><p className="text-xs font-extrabold">{Math.round(food.calories * entry.quantity)} kcal</p><button type="button" onClick={() => setManualItems((current) => current.filter((_, i) => i !== index))} className="text-[var(--muted)]" aria-label={`Remove ${food.name}`}><X size={16}/></button></div></div>;
                     })}
