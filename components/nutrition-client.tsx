@@ -28,7 +28,7 @@ type DailyPlan = {
   dietPlan: {
     title: string;
     meals: Array<{
-      id: string; meal: string; name: string; description: string; serving: string;
+      id: string; meal: 'breakfast' | 'lunch' | 'snack' | 'dinner'; name: string; description: string; serving: string;
       prep_minutes: number; calories: number; protein_g: number; carbs_g: number; fat_g: number;
       ingredients: string[]; steps: string[];
     }>;
@@ -217,6 +217,37 @@ export function NutritionClient({ name }: { name: string }) {
     }
   }
 
+  async function logRecipeMeal(meal: DailyPlan['dietPlan']['meals'][number]) {
+    setSaving(true); setError(''); setSaved(false);
+    try {
+      const low = Math.max(0, Math.round(meal.calories * 0.95));
+      const high = Math.round(meal.calories * 1.05);
+      const response = await fetch('/api/food/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          meal_name: meal.name,
+          meal_type: meal.meal,
+          calories_min: low,
+          calories_max: high,
+          protein_g: meal.protein_g,
+          carbs_g: meal.carbs_g,
+          fat_g: meal.fat_g,
+          items: [{ name: meal.name, portion: meal.serving, calories_min: low, calories_max: high }],
+          estimate_notes: 'Saved from the LifeOS recipe suggestion. Nutrition values are approximate and vary by ingredients and preparation.',
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Could not add this recipe to your food log.');
+      setSaved(true);
+      await loadLogs();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add this recipe to your food log.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function savePhotoMeal() {
     if (!estimate) return;
     setSaving(true); setError('');
@@ -255,14 +286,14 @@ export function NutritionClient({ name }: { name: string }) {
 
         <section className="card mb-5 p-5 sm:p-6">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div><p className="eyebrow">Today’s suggested menu</p><h2 className="mt-1 text-xl font-extrabold">{plan?.dietPlan.title || 'Your Indian meal plan'}</h2><p className="mt-1 text-xs text-[var(--muted)]">{plan?.date || 'Personalised from your profile'}</p></div>
+            <div><p className="eyebrow">Today’s suggested menu</p><h2 className="mt-1 text-xl font-extrabold">{plan?.dietPlan.title || 'Your Indian meal plan'}</h2><p className="mt-1 text-xs text-[var(--muted)]">{plan?.date || 'Personalised from your profile'} · Example meal menu, not a calorie prescription</p></div>
             <button className="btn btn-secondary" onClick={loadPlan} disabled={planBusy}><RefreshCw size={15} className={planBusy ? 'animate-spin' : ''}/> Refresh plan</button>
           </div>
           {planBusy ? <div className="flex items-center gap-2 py-8 text-sm text-[var(--muted)]"><LoaderCircle className="animate-spin" size={17}/> Preparing recommendations from your profile…</div> :
           planError ? <div role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{planError}</div> :
           plan && <>
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <MacroStat label="Plan calories" value={plan.dietPlan.totals.calories} unit="kcal"/>
+              <MacroStat label="Menu calories" value={plan.dietPlan.totals.calories} unit="kcal"/>
               <MacroStat label="Protein" value={Math.round(plan.dietPlan.totals.protein_g)} unit="g"/>
               <MacroStat label="Carbs" value={Math.round(plan.dietPlan.totals.carbs_g)} unit="g"/>
               <MacroStat label="Fat" value={Math.round(plan.dietPlan.totals.fat_g)} unit="g"/>
@@ -279,6 +310,7 @@ export function NutritionClient({ name }: { name: string }) {
                 <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-bold"><span className="rounded-full bg-[#fff4df] px-2 py-1">{meal.calories} kcal</span><span className="rounded-full bg-[#edf5ec] px-2 py-1">P {meal.protein_g} g</span><span className="rounded-full bg-[#f1effa] px-2 py-1">C {meal.carbs_g} g</span><span className="rounded-full bg-[#f7f1ea] px-2 py-1">F {meal.fat_g} g</span></div>
                 <button type="button" onClick={() => setExpandedRecipe(expandedRecipe === meal.id ? null : meal.id)} className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[var(--green)]"><BookOpen size={14}/>{expandedRecipe === meal.id ? 'Hide recipe' : 'View recipe'}<ChevronDown size={13}/></button>
                 {expandedRecipe === meal.id && <div className="mt-3 border-t border-[var(--line)] pt-3"><p className="text-xs font-extrabold">Ingredients</p><ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-5 text-[var(--muted)]">{meal.ingredients.map((item) => <li key={item}>{item}</li>)}</ul><p className="mt-3 text-xs font-extrabold">Preparation</p><ol className="mt-2 list-decimal space-y-1 pl-4 text-xs leading-5 text-[var(--muted)]">{meal.steps.map((step, index) => <li key={index}>{step}</li>)}</ol></div>}
+                <button type="button" className="btn btn-secondary mt-3 w-full" disabled={saving} onClick={() => logRecipeMeal(meal)}><Plus size={14}/>{saving ? 'Saving…' : 'Add this recipe to my food log'}</button>
               </article>)}
             </div>
             <p className="mt-4 text-[11px] leading-5 text-[var(--muted)]">{plan.dietPlan.note}</p>
