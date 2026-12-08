@@ -68,7 +68,7 @@ export function buildDailyWorkoutPlan(profile: WellnessProfile, date: string) {
   const day = dailyIndex(date);
   const dayName = dayNames[day];
   const conditions = profile.medical_conditions ?? [];
-  const caution = conditions.length > 0 || /pregnan|breast.?feed|postpartum|kidney|renal|heart|diabetes|eating.disorder/i.test(profile.notes || '');
+  const caution = conditions.length > 0 || Boolean(profile.injuries_or_limitations?.trim()) || /pregnan|breast.?feed|postpartum|kidney|renal|heart|diabetes|eating.disorder/i.test(profile.notes || '');
   if (caution) {
     return {
       date,
@@ -77,7 +77,7 @@ export function buildDailyWorkoutPlan(profile: WellnessProfile, date: string) {
       duration_minutes: null,
       focus: 'Clinician-guided movement',
       activities: [],
-      caution: 'Your profile includes a health condition or special circumstance. Confirm suitable activity and intensity with your clinician before following a generic plan. You can still record movement you have been cleared to do.',
+      caution: 'Your profile includes a health condition, injury or special circumstance. Confirm suitable activity and intensity with your clinician or physiotherapist before following a generic plan. You can still record movement you have been cleared to do.',
     };
   }
 
