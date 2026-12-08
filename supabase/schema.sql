@@ -102,15 +102,27 @@ create index if not exists ai_usage_logs_user_created_at_idx on public.ai_usage_
 
 create table if not exists public.career_profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  current_job_role text not null default 'Service Desk Shift Lead',
-  target_roles text[] not null default array['Full Stack Developer','Technical Implementation Engineer'],
-  target_exit_date date not null default date '2027-03-04',
-  preferred_locations text[] not null default array['Flexible across India'],
+  career_enabled boolean not null default false,
+  current_job_role text not null default '',
+  target_roles text[] not null default '{}',
+  target_exit_date date,
+  preferred_locations text[] not null default '{}',
   current_salary_inr numeric(12,2),
   target_salary_inr numeric(12,2),
   skills text[] not null default '{}',
   projects jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now()
+);
+
+create table if not exists public.daily_wellness_plans (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  plan_date date not null,
+  diet_plan jsonb not null,
+  workout_plan jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, plan_date)
 );
 
 -- Enable Row Level Security on all personal tables.
@@ -121,6 +133,7 @@ alter table public.workout_logs enable row level security;
 alter table public.career_tasks enable row level security;
 alter table public.career_profiles enable row level security;
 alter table public.ai_usage_logs enable row level security;
+alter table public.daily_wellness_plans enable row level security;
 
 -- Owner-only access policies.
 drop policy if exists "health_profiles_owner_all" on public.health_profiles;
@@ -147,6 +160,10 @@ drop policy if exists "career_profiles_owner_all" on public.career_profiles;
 create policy "career_profiles_owner_all" on public.career_profiles
   for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+drop policy if exists "daily_wellness_plans_owner_all" on public.daily_wellness_plans;
+create policy "daily_wellness_plans_owner_all" on public.daily_wellness_plans
+  for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
 drop policy if exists "ai_usage_logs_owner_select" on public.ai_usage_logs;
 create policy "ai_usage_logs_owner_select" on public.ai_usage_logs
   for select to authenticated using (auth.uid() = user_id);
@@ -161,3 +178,4 @@ grant select, insert, update, delete on public.workout_logs to authenticated;
 grant select, insert, update, delete on public.career_tasks to authenticated;
 grant select, insert, update, delete on public.career_profiles to authenticated;
 grant select, insert on public.ai_usage_logs to authenticated;
+grant select, insert, update, delete on public.daily_wellness_plans to authenticated;
