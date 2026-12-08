@@ -45,7 +45,7 @@ export function buildDailyDietPlan(profile: WellnessProfile, date: string) {
     carbs_g: sum.carbs_g + recipe.carbs_g,
     fat_g: sum.fat_g + recipe.fat_g,
   }), { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 });
-  const energy = estimateEnergy({ ...profile, goal: profile.fitness_goal });
+  const energy = estimateEnergy(profile);
   const caution = Boolean(profile.medical_conditions?.length) ||
     /pregnan|breast.?feed|postpartum|kidney|renal|heart|diabetes|eating.disorder/i.test(profile.notes || '');
   return {
