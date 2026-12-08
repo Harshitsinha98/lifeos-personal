@@ -36,6 +36,15 @@ export const INDIAN_FOODS: IndianFoodItem[] = [
   { id: 'apple', name: 'Apple', serving: '1 medium apple', category: 'fruit', calories: 95, protein_g: 0.5, carbs_g: 25, fat_g: 0.3 },
   { id: 'salad', name: 'Kachumber salad', serving: '1 bowl (~150 g)', category: 'vegetable', calories: 45, protein_g: 2, carbs_g: 9, fat_g: 0.5 },
   { id: 'khichdi', name: 'Moong dal khichdi', serving: '1 medium bowl (~250 g)', category: 'meal', calories: 260, protein_g: 11, carbs_g: 43, fat_g: 5 },
+  { id: 'plain-dosa', name: 'Plain dosa', serving: '1 medium dosa', category: 'meal', calories: 190, protein_g: 4, carbs_g: 32, fat_g: 5 },
+  { id: 'masala-dosa', name: 'Masala dosa', serving: '1 medium dosa with potato filling', category: 'meal', calories: 350, protein_g: 8, carbs_g: 55, fat_g: 11 },
+  { id: 'plain-paratha', name: 'Plain paratha', serving: '1 medium paratha', category: 'grain', calories: 180, protein_g: 4, carbs_g: 28, fat_g: 6 },
+  { id: 'aloo-paratha', name: 'Aloo paratha', serving: '1 medium paratha', category: 'meal', calories: 250, protein_g: 6, carbs_g: 38, fat_g: 8 },
+  { id: 'chai', name: 'Milk tea with sugar', serving: '1 cup (~150 ml, 1 tsp sugar)', category: 'dairy', calories: 75, protein_g: 2, carbs_g: 11, fat_g: 2.5 },
+  { id: 'veg-pulao', name: 'Vegetable pulao', serving: '1 katori (~180 g)', category: 'meal', calories: 230, protein_g: 5, carbs_g: 40, fat_g: 5 },
+  { id: 'pav-bhaji', name: 'Pav bhaji', serving: '1 plate (2 pav + bhaji)', category: 'meal', calories: 450, protein_g: 10, carbs_g: 65, fat_g: 15 },
+  { id: 'chicken-biryani', name: 'Chicken biryani', serving: '1 medium plate (~300 g)', category: 'meal', calories: 500, protein_g: 28, carbs_g: 62, fat_g: 16 },
+  { id: 'veg-sabzi', name: 'Mixed vegetable sabzi', serving: '1 katori (~150 g)', category: 'vegetable', calories: 115, protein_g: 3, carbs_g: 13, fat_g: 6 },
 ];
 
 export type IndianRecipe = {
